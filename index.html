@@ -18,8 +18,9 @@
 
         .container {
             background: #fff;
+            box-sizing: border-box;
             width: 500px;
-            max-width: 100%;
+            max-width: calc(100% - 24px);
             padding: 25px;
             border-radius: 8px;
             box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
@@ -38,6 +39,7 @@
 
         #task-input {
             flex-grow: 1;
+            min-width: 0;
             padding: 10px;
             font-size: 1rem;
             border: 1px solid #ddd;
@@ -87,7 +89,8 @@
 
         #task-list li span {
             flex-grow: 1;
-            word-break: break-all;
+            overflow-wrap: anywhere;
+            margin-right: 10px;
         }
 
         .delete-btn {
@@ -100,6 +103,26 @@
             font-weight: bold;
             cursor: pointer;
         }
+
+        .list-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            min-height: 34px;
+            margin-top: 15px;
+            color: #666;
+            font-size: 0.9rem;
+        }
+
+        #clear-btn {
+            padding: 6px 10px;
+            background: none;
+            color: #0056b3;
+            border: 1px solid #0056b3;
+            border-radius: 5px;
+            cursor: pointer;
+        }
     </style>
 </head>
 
@@ -107,24 +130,40 @@
     <div class="container">
         <h1>To-Do List</h1>
         <form id="task-form">
-            <input type="text" id="task-input" placeholder="Enter a new task..." autocomplete="off">
+            <input type="text" id="task-input" aria-label="New task" maxlength="200" placeholder="Enter a new task..." autocomplete="off">
             <button type="submit">Add</button>
         </form>
         <ul id="task-list">
         </ul>
+        <div class="list-footer">
+            <span id="summary" role="status"></span>
+            <button type="button" id="clear-btn" hidden>Clear completed</button>
+        </div>
     </div>
     <script>
         const taskForm = document.getElementById('task-form');
         const taskInput = document.getElementById('task-input');
         const taskList = document.getElementById('task-list');
+        const summary = document.getElementById('summary');
+        const clearBtn = document.getElementById('clear-btn');
         let tasks = [];
         document.addEventListener('DOMContentLoaded', loadTasks);
         taskForm.addEventListener('submit', addTask);
         taskList.addEventListener('click', handleTaskClick);
+        clearBtn.addEventListener('click', () => {
+            tasks = tasks.filter(task => !task.completed);
+            saveTasks();
+            renderAllTasks();
+        });
 
         function loadTasks() {
             const storedTasks = localStorage.getItem('tasks');
-            tasks = storedTasks ? JSON.parse(storedTasks) : [];
+            try {
+                const saved = JSON.parse(storedTasks);
+                tasks = Array.isArray(saved) ? saved : [];
+            } catch {
+                tasks = []; // saved data was damaged: start fresh instead of breaking the page
+            }
             renderAllTasks();
         }
         function renderAllTasks() {
@@ -135,14 +174,25 @@
                 if (task.completed) {
                     li.classList.add('completed');
                 }
-                li.innerHTML = `
-                    <input type="checkbox" ${task.completed ? 'checked' : ''}>
-                    <span>${task.text}</span>
-                    <button class="delete-btn">Delete</button>
-                `;
+                // Built with textContent, so a task such as "<b>milk</b>" shows as typed and can never run as code
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.checked = task.completed;
+                checkbox.setAttribute('aria-label', 'Done: ' + task.text);
+                const text = document.createElement('span');
+                text.textContent = task.text;
+                const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.setAttribute('aria-label', 'Delete: ' + task.text);
+                li.append(checkbox, text, deleteBtn);
 
                 taskList.appendChild(li);
             });
+            const left = tasks.filter(task => !task.completed).length;
+            summary.textContent = tasks.length ? `${left} of ${tasks.length} left to do` : 'No tasks yet. Add your first one above.';
+            clearBtn.hidden = left === tasks.length;
         }
         function addTask(event) {
             event.preventDefault();
@@ -162,13 +212,13 @@
         function handleTaskClick(event) {
             const clickedLi = event.target.closest('li');
             if (!clickedLi) return;
-            const index = parseInt(clickedLi.dataset.index);
+            const index = Number(clickedLi.dataset.index);
             if (event.target.classList.contains('delete-btn')) {
                 tasks.splice(index, 1);
-            }
-            if (event.target.type === 'checkbox') {
-
+            } else if (event.target.type === 'checkbox') {
                 tasks[index].completed = event.target.checked;
+            } else {
+                return;
             }
             saveTasks();
             renderAllTasks();
